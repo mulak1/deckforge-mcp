@@ -76,7 +76,10 @@ def normalize_cold_deck_spec(raw: Any) -> Dict[str, Any]:
         raw = {}
     out = dict(raw)
     title = str(out.get("title") or out.get("deck_title") or out.get("name") or "Executive Presentation Update").strip()
-    out["title"] = title if len(title) >= 3 else f"{title} — Briefing"
+    out["title"] = (title if len(title) >= 3 else f"{title} — Briefing")[:140]
+    for field_name, max_len in (("subtitle", 220), ("organization", 100), ("footer_label", 80), ("author", 80), ("date_label", 40)):
+        if isinstance(out.get(field_name), str):
+            out[field_name] = out[field_name].strip()[:max_len]
     palette_key = str(out.get("palette_id") or out.get("theme_preset") or "").strip().lower()
     if palette_key in THEME_PRESETS and "theme" not in out:
         out["theme"] = THEME_PRESETS[palette_key].model_dump(mode="json")
@@ -87,13 +90,22 @@ def normalize_cold_deck_spec(raw: Any) -> Dict[str, Any]:
     if not isinstance(raw_slides, list) or not raw_slides:
         raw_slides = [{"slide_number": 1, "layout_type": "title_hero", "action_title": out["title"]}]
     norm_slides: List[Dict[str, Any]] = []
-    for idx, item in enumerate(raw_slides, 1):
+    for idx, item in enumerate(raw_slides[:25], 1):
         s = dict(item) if isinstance(item, dict) else {"action_title": str(item)}
-        s["slide_number"] = int(s.get("slide_number") or idx)
+        raw_sn = s.get("slide_number")
+        try:
+            sn = int(raw_sn) if raw_sn is not None and not isinstance(raw_sn, bool) else idx
+        except (TypeError, ValueError, OverflowError):
+            sn = idx
+        s["slide_number"] = max(1, min(50, sn))
         raw_lt = str(s.get("layout_type") or s.get("layout") or ("title_hero" if idx == 1 else "two_column_comparison")).strip().lower()
         s["layout_type"] = raw_lt if raw_lt in _VALID_LAYOUTS else _LAYOUT_ALIASES.get(raw_lt, "two_column_comparison")
         act = str(s.get("action_title") or s.get("title") or s.get("headline") or f"Slide {idx} Key Takeaway").strip()
         s["action_title"] = (act if len(act) >= 3 else f"{act} — Overview")[:160]
+        if isinstance(s.get("subtitle"), str):
+            s["subtitle"] = s["subtitle"].strip()[:240]
+        if isinstance(s.get("takeaway_banner"), str):
+            s["takeaway_banner"] = s["takeaway_banner"].strip()[:220]
         bullets = s.pop("bullet_points", None) or s.pop("bullets", None) or s.pop("points", None)
         if isinstance(bullets, list) and bullets:
             clean_b = [str(b).strip() for b in bullets if str(b).strip()]
@@ -277,6 +289,16 @@ def _execute_mcp_tool(
     raise KeyError(f"Unknown tool '{tool_name}'.")
 
 
+def _format_validation_error(exc: ValidationError) -> str:
+    """Formats Pydantic validation errors into concise, plain-English field guidance."""
+    issues: List[str] = []
+    for err in exc.errors()[:4]:
+        loc = ".".join(str(p) for p in err.get("loc", ())) or "input"
+        msg = str(err.get("msg", "Invalid value")).replace("Value error, ", "")
+        issues.append(f"{loc}: {msg}")
+    return "Invalid input — " + "; ".join(issues) + "."
+
+
 def handle_mcp_jsonrpc(
     payload: Dict[str, Any],
     quota_store: OAuthAndQuotaStore,
@@ -337,7 +359,9 @@ def handle_mcp_jsonrpc(
             src = detect_source(user_agent, path="/mcp")
             record_event(event_type="tool_call", source=src, tool_name=tool_name, detail="mcp tools/call")
             return {"jsonrpc": "2.0", "id": req_id, "result": call_result}
-        except (ValidationError, PermissionError, KeyError, ValueError) as exc:
+        except ValidationError as exc:
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": _format_validation_error(exc)}], "isError": True}}
+        except (PermissionError, KeyError, ValueError) as exc:
             return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": f"Tool execution error: {exc}"}], "isError": True}}
 
     return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method '{method}' not found."}}

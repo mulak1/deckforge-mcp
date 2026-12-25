@@ -19,11 +19,12 @@ DECKFORGE_FAVICON_SVG = (
 
 PUBLIC_PAGE_STYLE = """
   body { font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:#070b14; color:#f8fafc; margin:0; padding:2.5rem 1.25rem; line-height:1.65; font-size:15.5px; }
-  main { max-width:860px; margin:0 auto; background:#0f172a; border:1px solid #334155; border-radius:16px; padding:2.5rem; }
+  main { max-width:860px; margin:0 auto; background:#0f172a; border:1px solid #334155; border-radius:16px; padding:2.5rem; box-sizing:border-box; }
   h1 { font-size:1.95rem; font-weight:800; color:#ffffff; margin:0 0 0.5rem; letter-spacing:-0.02em; }
   h2 { font-size:1.15rem; font-weight:700; margin:1.85rem 0 0.55rem; color:#38bdf8; }
-  p, li { color:#cbd5e1; max-width:72ch; }
-  code { background:#020617; border:1px solid #334155; color:#38bdf8; padding:0.15rem 0.45rem; border-radius:6px; font-size:0.88rem; }
+  p, li { color:#cbd5e1; max-width:72ch; overflow-wrap:anywhere; }
+  code { background:#020617; border:1px solid #334155; color:#38bdf8; padding:0.15rem 0.45rem; border-radius:6px; font-size:0.88rem; overflow-wrap:anywhere; }
+  @media (max-width:600px) { body { padding:1.25rem 0.75rem; } main { padding:1.25rem; } }
   .table-wrapper { overflow:auto; max-inline-size:100%; container-type:inline-size; margin:1rem 0; border:1px solid #334155; border-radius:10px; }
   table { width:100%; border-collapse:separate; border-spacing:0; font-size:0.92rem; }
   caption { text-align:left; font-weight:700; padding:0.65rem 0.75rem; background:#020617; color:#38bdf8; border-bottom:1px solid #334155; }
@@ -80,33 +81,35 @@ def render_docs_html() -> str:
     </ul>
 
     <h2>3. Included MCP Tools &amp; Permission Scope</h2>
-    <table>
-      <thead>
-        <tr><th>Tool Name</th><th>Permission Scope</th><th>Plain-English Description</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>transform_memo_to_slide_spec</code></td>
-          <td>Read-Only · Idempotent</td>
-          <td>Turns rough meeting notes, quarterly numbers, or a written memo into a structured 6-slide presentation plan with headline takeaways, 4-card key metric grids, comparison charts, summary tables, 90-day roadmaps, and speaker talking points.</td>
-        </tr>
-        <tr>
-          <td><code>remix_or_update_slide</code></td>
-          <td>Read-Only · Idempotent</td>
-          <td>Changes any single slide to a new layout (such as Key Numbers Grid, Quarterly Chart, 3-Pillar Executive Summary, Financial Table, Customer Quote Spotlight, or 90-Day Roadmap) and sharpens its headline, takeaway banner, and speaker notes.</td>
-        </tr>
-        <tr>
-          <td><code>generate_editable_pptx</code></td>
-          <td>Read-Only · Idempotent</td>
-          <td>Creates a ready-to-present, fully editable PowerPoint (<code>.pptx</code>) presentation file from the structured slide plan with native editable text boxes, metric cards, charts, tables, and speaker notes.</td>
-        </tr>
-        <tr>
-          <td><code>generate_google_slides_batch_requests</code></td>
-          <td>Read-Only · Idempotent</td>
-          <td>Prepares the presentation for online slide tools and renders crisp 16:9 interactive SVG visual previews for every slide in the deck.</td>
-        </tr>
-      </tbody>
-    </table>
+    <div tabindex="0" role="region" aria-label="Included MCP Tools" class="table-wrapper">
+      <table>
+        <thead>
+          <tr><th>Tool Name</th><th>Permission Scope</th><th>Plain-English Description</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>transform_memo_to_slide_spec</code></td>
+            <td>Read-Only · Idempotent</td>
+            <td>Turns rough meeting notes, quarterly numbers, or a written memo into a structured 6-slide presentation plan with headline takeaways, 4-card key metric grids, comparison charts, summary tables, 90-day roadmaps, and speaker talking points.</td>
+          </tr>
+          <tr>
+            <td><code>remix_or_update_slide</code></td>
+            <td>Read-Only · Idempotent</td>
+            <td>Changes any single slide to a new layout (such as Key Numbers Grid, Quarterly Chart, 3-Pillar Executive Summary, Financial Table, Customer Quote Spotlight, or 90-Day Roadmap) and sharpens its headline, takeaway banner, and speaker notes.</td>
+          </tr>
+          <tr>
+            <td><code>generate_editable_pptx</code></td>
+            <td>Read-Only · Idempotent</td>
+            <td>Creates a ready-to-present, fully editable PowerPoint (<code>.pptx</code>) presentation file from the structured slide plan with native editable text boxes, metric cards, charts, tables, and speaker notes.</td>
+          </tr>
+          <tr>
+            <td><code>generate_google_slides_batch_requests</code></td>
+            <td>Read-Only · Idempotent</td>
+            <td>Prepares the presentation for online slide tools and renders crisp 16:9 interactive SVG visual previews for every slide in the deck.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
 
     <h2>4. Copy-Paste Example Prompts (Works Immediately Without Setup)</h2>
     <ul>

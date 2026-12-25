@@ -74,13 +74,13 @@ STUDIO_EXT_JS = """
       renderStageSlide();
       document.getElementById('readingFlowContainer').innerHTML = CURRENT_SVGS.map((c, idx) => {
         const s = (CURRENT_DECK && CURRENT_DECK.slides && CURRENT_DECK.slides[idx]) || {};
-        return `<article class="reading-card"><div class="reading-card-hdr"><strong>Slide ${c.slide_number} — ${c.action_title}</strong>` +
-          `<span class="thumb-badge">${LAYOUT_LABELS[c.layout_type] || c.layout_type}</span></div><div>${c.svg}</div>` +
-          `<div style="margin-top:10px;font-size:12.5px;color:#cbd5e1;"><strong>Talking Points:</strong> ${s.speaker_notes || ''}</div></article>`;
+        return `<article class="reading-card"><div class="reading-card-hdr"><strong>Slide ${c.slide_number} — ${escAttr(c.action_title)}</strong>` +
+          `<span class="thumb-badge">${escAttr(LAYOUT_LABELS[c.layout_type] || c.layout_type)}</span></div><div>${c.svg}</div>` +
+          `<div style="margin-top:10px;font-size:12.5px;color:#cbd5e1;"><strong>Talking Points:</strong> ${escAttr(s.speaker_notes || '')}</div></article>`;
       }).join('');
       document.getElementById('storyboardContainer').innerHTML = CURRENT_SVGS.map((c, idx) =>
         `<div class="storyboard-frame" onclick="setViewMode('stage');selectSlide(${idx});">` +
-        `<div class="storyboard-frame-hdr"><span>Slide ${c.slide_number} · ${LAYOUT_LABELS[c.layout_type] || c.layout_type}</span><span>Click to Edit</span></div><div>${c.svg}</div></div>`
+        `<div class="storyboard-frame-hdr"><span>Slide ${c.slide_number} · ${escAttr(LAYOUT_LABELS[c.layout_type] || c.layout_type)}</span><span>Click to Edit</span></div><div>${c.svg}</div></div>`
       ).join('');
     }
     function extractBodyDataSlice(slide) {
@@ -101,7 +101,7 @@ STUDIO_EXT_JS = """
       if (lt === 'quote_callout') return { quote_text: slide.quote_text || '', quote_attribution: slide.quote_attribution || '', kpis: (slide.kpis || []).slice(0, 2) };
       return { subtitle: slide.subtitle || '', takeaway_banner: slide.takeaway_banner || '' };
     }
-    function escAttr(v) { return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+    function escAttr(v) { return String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
     function syncStructuredBodyEditor(slide) {
       const ensured = ensureLayoutDefaults(slide);
       const slice = extractBodyDataSlice(ensured);
@@ -356,14 +356,16 @@ STUDIO_EXT_JS = """
     }
     async function refreshQuota() {
       const sel = document.getElementById('apiKeySelect');
-      const keyVal = (sel && sel.value ? sel.value.trim() : '') || localStorage.getItem('df_pro_key') || 'df_free_demo';
+      let savedKey = '';
+      try { savedKey = localStorage.getItem('df_pro_key') || ''; } catch (_) {}
+      const keyVal = (sel && sel.value ? sel.value.trim() : '') || savedKey || 'df_free_demo';
       if (sel && !sel.value && keyVal !== 'df_free_demo') sel.value = keyVal;
       const q = await (await fetch('/api/quota?api_key=' + encodeURIComponent(keyVal))).json();
       if (q.tier === 'pro' && keyVal !== 'df_free_demo') {
-        localStorage.setItem('df_pro_key', keyVal);
-        ['headerUpgradeLink', 'cardUpgradeLink'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '✓ Pro Plan Active ($49.99)'; });
+        try { localStorage.setItem('df_pro_key', keyVal); } catch (_) {}
+        ['headerUpgradeLink', 'cardUpgradeLink'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '✓ Pro Plan Active ($24/mo)'; });
       }
-      document.getElementById('quotaBox').innerHTML = `<div><strong>Plan:</strong> ${q.price_label}</div><div><strong>Presentations Built:</strong> ${q.decks_used} of ${q.tier === 'pro' ? 'Unlimited' : q.decks_limit} this month</div>`;
+      document.getElementById('quotaBox').innerHTML = `<div><strong>Plan:</strong> ${escAttr(q.price_label)}</div><div><strong>Presentations Built:</strong> ${q.decks_used} of ${q.tier === 'pro' ? 'Unlimited' : q.decks_limit} this month</div>`;
     }
     async function downloadPptxFile() {
       if (!CURRENT_DECK) return;

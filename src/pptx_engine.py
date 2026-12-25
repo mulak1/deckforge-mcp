@@ -7,12 +7,15 @@ KPI grids, proportional bar chart geometry, financial tables, roadmaps, and spea
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
 import hashlib
 import io
+import secrets
 import zipfile
 from typing import Any, Dict, List
 
-from src.models import DeckSpec, SlideSpec, ThemePalette
+from src.models import DeckSpec, RoadmapPhase, SlideSpec, ThemePalette
+from src.svg_renderer import _is_dark_hex, _surface_tokens
 from src.openxml_parts import (
     A_NS,
     P_NS,
@@ -74,16 +77,32 @@ def _shape_box(
 
 
 def _build_bar_chart_shapes(slide: SlideSpec, theme: ThemePalette, sid: int) -> List[str]:
+    tok = _surface_tokens(theme)
+    bg_hex = "#0F172A" if theme.style_family == "bold_keynote" else theme.background_hex
     series = slide.chart_series or []
-    max_val = max((max(item.value, item.target or 0.0) for item in series), default=1.0) or 1.0
+    all_vals = [item.value for item in series] + [
+        item.target for item in series if slide.chart_show_target and item.target is not None
+    ]
+    min_val = min(all_vals + [0.0])
+    max_val = max(all_vals + [0.0])
+    raw_span = max_val - min_val
+    span = raw_span if raw_span > 0 else 1.0
+    top_y, plot_h = 2000000, 3100000
+    zero_y = (top_y + plot_h) if raw_span == 0 else int(top_y + (max_val / span) * plot_h)
     slot_w = int(10200000 / max(len(series), 1))
     bar_w = int(slot_w * 0.42)
     target_w = int(bar_w * 0.78)
     shapes: List[str] = []
     for idx, item in enumerate(series):
-        bar_h = max(int((item.value / max_val) * 3100000), 240000)
+        bar_h = max(int((abs(item.value) / span) * plot_h), 240000)
         x = 960000 + idx * slot_w
-        y = 5100000 - bar_h
+        if item.value < 0:
+            y = zero_y
+            bar_h = min(bar_h, (top_y + plot_h) - zero_y) if (top_y + plot_h) > zero_y else bar_h
+            bar_fill = "#DC2626"
+        else:
+            y = max(top_y, zero_y - bar_h)
+            bar_fill = theme.secondary_hex
         shapes.append(
             _shape_box(
                 sid + idx * 3,
@@ -91,15 +110,19 @@ def _build_bar_chart_shapes(slide: SlideSpec, theme: ThemePalette, sid: int) -> 
                 x,
                 y,
                 bar_w,
-                bar_h,
-                theme.secondary_hex,
+                max(bar_h, 120000),
+                bar_fill,
                 [(f"{item.value}{slide.chart_unit}", 12, "#FFFFFF", True)],
             )
         )
-        if item.target is not None and item.target > 0:
-            t_h = max(int((item.target / max_val) * 3100000), 200000)
+        if slide.chart_show_target and item.target is not None and item.target != 0:
+            t_h = max(int((abs(item.target) / span) * plot_h), 200000)
             t_x = x + bar_w + 50000
-            t_y = 5100000 - t_h
+            if item.target < 0:
+                t_y = zero_y
+                t_h = min(t_h, (top_y + plot_h) - zero_y) if (top_y + plot_h) > zero_y else t_h
+            else:
+                t_y = max(top_y, zero_y - t_h)
             shapes.append(
                 _shape_box(
                     sid + idx * 3 + 1,
@@ -107,7 +130,7 @@ def _build_bar_chart_shapes(slide: SlideSpec, theme: ThemePalette, sid: int) -> 
                     t_x,
                     t_y,
                     target_w,
-                    t_h,
+                    max(t_h, 120000),
                     theme.accent_hex,
                     [(f"Plan: {item.target}{slide.chart_unit}", 10, "#FFFFFF", True)],
                     border_hex=theme.primary_hex,
@@ -121,8 +144,8 @@ def _build_bar_chart_shapes(slide: SlideSpec, theme: ThemePalette, sid: int) -> 
                 5160000,
                 bar_w + target_w,
                 420000,
-                theme.background_hex,
-                [(item.category, 11, theme.text_hex, True)],
+                bg_hex,
+                [(item.category, 11, tok["card_text"], True)],
             )
         )
     return shapes
@@ -134,8 +157,18 @@ def _render_layout_shapes(
     deck_title: str,
     footer_label: str = "Confidential — Leadership Briefing",
 ) -> List[str]:
+    tok = _surface_tokens(theme)
+    is_dark = _is_dark_hex(theme.background_hex) or theme.style_family == "bold_keynote"
+    bg_hex = "#0F172A" if theme.style_family == "bold_keynote" else theme.background_hex
+    card_bg = tok["card_bg"]
+    card_text = tok["card_text"]
+    card_muted = tok["card_muted"]
+    card_primary = tok["card_primary"]
+    card_border = tok["card_border"]
+    accent_fg = theme.accent_hex if is_dark else theme.secondary_hex
+
     shapes: List[str] = [
-        _shape_box(2, "SlideBackground", 0, 0, 12192000, 6858000, theme.background_hex, []),
+        _shape_box(2, "SlideBackground", 0, 0, 12192000, 6858000, bg_hex, []),
         _shape_box(
             3,
             "HeaderBanner",
@@ -165,29 +198,33 @@ def _render_layout_shapes(
             x = 720000 + (idx % 2) * 5520000
             y = 1320000 + (idx // 2) * 2050000
             arrow = "▼" if kpi.sentiment == "negative" else ("◆" if kpi.sentiment == "neutral" else "▲")
-            delta_color = "#B91C1C" if kpi.sentiment == "negative" else ("#0369A1" if kpi.sentiment == "neutral" else "#15803D")
+            if is_dark:
+                delta_color = "#F87171" if kpi.sentiment == "negative" else ("#38BDF8" if kpi.sentiment == "neutral" else "#4ADE80")
+            else:
+                delta_color = "#B91C1C" if kpi.sentiment == "negative" else ("#0369A1" if kpi.sentiment == "neutral" else "#15803D")
             shapes.append(
                 _shape_box(
-                    sid + idx, f"KpiCard_{idx + 1}", x, y, 5200000, 1820000, "#FFFFFF",
-                    [(kpi.label.upper(), 11, theme.muted_hex, True), (kpi.value, 32, theme.primary_hex, True), (f"{arrow} Delta: {kpi.delta}", 13, delta_color, True)],
+                    sid + idx, f"KpiCard_{idx + 1}", x, y, 5200000, 1820000, card_bg,
+                    [(kpi.label.upper(), 11, card_muted, True), (kpi.value, 32, card_primary, True), (f"{arrow} Delta: {kpi.delta}", 13, delta_color, True)],
                     geom="roundRect", border_hex=theme.secondary_hex,
                 )
             )
     elif slide.layout_type == "bar_chart_slide":
         shapes.extend(_build_bar_chart_shapes(slide, theme, sid))
     elif slide.layout_type == "two_column_comparison":
-        left_lines = [(slide.left_column_title, 16, theme.primary_hex, True)] + [(f"• {b}", 12, theme.text_hex, False) for b in slide.left_bullets]
-        right_lines = [(slide.right_column_title, 16, theme.secondary_hex, True)] + [(f"• {b}", 12, theme.text_hex, False) for b in slide.right_bullets]
-        shapes.append(_shape_box(sid, "LeftColumnCard", 720000, 1320000, 5200000, 4100000, "#FFFFFF", left_lines, "roundRect", theme.primary_hex))
-        shapes.append(_shape_box(sid + 1, "RightColumnCard", 6240000, 1320000, 5200000, 4100000, "#FFFFFF", right_lines, "roundRect", theme.secondary_hex))
+        left_lines = [(slide.left_column_title, 16, card_primary, True)] + [(f"• {b}", 12, card_text, False) for b in slide.left_bullets]
+        right_lines = [(slide.right_column_title, 16, accent_fg, True)] + [(f"• {b}", 12, card_text, False) for b in slide.right_bullets]
+        shapes.append(_shape_box(sid, "LeftColumnCard", 720000, 1320000, 5200000, 4100000, card_bg, left_lines, "roundRect", theme.primary_hex))
+        shapes.append(_shape_box(sid + 1, "RightColumnCard", 6240000, 1320000, 5200000, 4100000, card_bg, right_lines, "roundRect", theme.secondary_hex))
     elif slide.layout_type == "financial_table" and slide.table:
         shapes.append(_shape_box(sid, "TableHeaderRow", 720000, 1320000, 10752000, 560000, theme.primary_hex, [("   |   ".join(slide.table.headers), 13, "#FFFFFF", True)]))
+        alt_fill = tok["card_alt_bg"] if is_dark else "#E2E8F0"
         for r_idx, row in enumerate(slide.table.rows[:6]):
-            fill = "#FFFFFF" if r_idx % 2 == 0 else "#E2E8F0"
+            fill = card_bg if r_idx % 2 == 0 else alt_fill
             shapes.append(
                 _shape_box(
                     sid + r_idx + 1, f"TableRow_{r_idx + 1}", 720000, 1920000 + r_idx * 560000, 10752000, 520000,
-                    fill, [("   |   ".join(row), 12, theme.text_hex, False)], border_hex="#CBD5E1",
+                    fill, [("   |   ".join(row), 12, card_text, False)], border_hex=card_border,
                 )
             )
     elif slide.layout_type == "quote_callout":
@@ -195,20 +232,38 @@ def _render_layout_shapes(
         q_attr = slide.quote_attribution or "Chief Operating Officer — Customer Case Study"
         shapes.append(
             _shape_box(
-                sid, "QuoteSpotlightCard", 720000, 1360000, 10752000, 3950000, "#FFFFFF",
-                [(f'"{q_txt}"', 20, theme.primary_hex, True), (f"— {q_attr}", 14, theme.secondary_hex, True)],
+                sid, "QuoteSpotlightCard", 720000, 1360000, 10752000, 3950000, card_bg,
+                [(f'"{q_txt}"', 20, card_primary, True), (f"— {q_attr}", 14, accent_fg, True)],
                 geom="roundRect", border_hex=theme.accent_hex,
             )
         )
     else:
-        phases = slide.roadmap_phases or []
+        phases = list(slide.roadmap_phases or [])
+        if not phases and slide.layout_type == "executive_summary":
+            derived_bullets = [b for b in (list(slide.left_bullets) + list(slide.right_bullets)) if b.strip()]
+            if not derived_bullets:
+                derived_bullets = [
+                    x.strip()
+                    for x in (slide.subtitle, slide.takeaway_banner, slide.speaker_notes)
+                    if x and x.strip()
+                ]
+            if not derived_bullets:
+                derived_bullets = ["Add roadmap_phases or bullet points to populate this summary."]
+            phases = [
+                RoadmapPhase(
+                    phase=slide.action_title.strip()[:60] or "Executive Summary",
+                    timeline="SUMMARY",
+                    owner="Slide Overview",
+                    deliverables=derived_bullets[:5],
+                )
+            ]
         col_w = int(10600000 / max(len(phases), 1)) - 120000
         for p_idx, phase in enumerate(phases[:4]):
             x = 720000 + p_idx * (col_w + 150000)
-            lines = [(phase.timeline.upper(), 11, theme.accent_hex, True), (phase.phase, 15, theme.primary_hex, True), (f"Owner: {phase.owner}", 11, theme.muted_hex, False)] + [
-                (f"✓ {d}", 11, theme.text_hex, False) for d in phase.deliverables
+            lines = [(phase.timeline.upper(), 11, theme.accent_hex, True), (phase.phase, 15, card_primary, True), (f"Owner: {phase.owner}", 11, card_muted, False)] + [
+                (f"✓ {d}", 11, card_text, False) for d in phase.deliverables
             ]
-            shapes.append(_shape_box(sid + p_idx, f"RoadmapPhase_{p_idx + 1}", x, 1360000, col_w, 3950000, "#FFFFFF", lines, "roundRect", theme.secondary_hex))
+            shapes.append(_shape_box(sid + p_idx, f"RoadmapPhase_{p_idx + 1}", x, 1360000, col_w, 3950000, card_bg, lines, "roundRect", theme.secondary_hex))
 
     if slide.takeaway_banner:
         shapes.append(
@@ -220,8 +275,8 @@ def _render_layout_shapes(
     if footer_label:
         shapes.append(
             _shape_box(
-                91, "SlideFooterNote", 720000, 6420000, 10752000, 340000, theme.background_hex,
-                [(f"{footer_label}   |   Slide {slide.slide_number}", 9, theme.muted_hex, False)],
+                91, "SlideFooterNote", 720000, 6420000, 10752000, 340000, bg_hex,
+                [(f"{footer_label}   |   Slide {slide.slide_number}", 9, card_muted, False)],
             )
         )
     return shapes
@@ -321,13 +376,17 @@ def build_pptx_bytes(deck: DeckSpec) -> bytes:
     return buf.getvalue()
 
 
-_PPTX_DOWNLOAD_CACHE: Dict[str, bytes] = {}
+_PPTX_DOWNLOAD_CACHE: "OrderedDict[str, bytes]" = OrderedDict()
+PPTX_CACHE_MAX_SIZE = 40
 PUBLIC_BASE_URL = "https://deckforge-mcp-production.up.railway.app"
 
 
 def get_cached_pptx(filename: str) -> bytes | None:
-    """Retrieves recently generated .pptx bytes by filename from bounded memory cache."""
-    return _PPTX_DOWNLOAD_CACHE.get(filename)
+    """Retrieves recently generated .pptx bytes by filename from bounded LRU memory cache."""
+    if filename not in _PPTX_DOWNLOAD_CACHE:
+        return None
+    _PPTX_DOWNLOAD_CACHE.move_to_end(filename)
+    return _PPTX_DOWNLOAD_CACHE[filename]
 
 
 def generate_editable_pptx(deck_spec: DeckSpec | Dict[str, Any]) -> Dict[str, Any]:
@@ -341,10 +400,11 @@ def generate_editable_pptx(deck_spec: DeckSpec | Dict[str, Any]) -> Dict[str, An
         archive_entries = sorted(zf.namelist())
 
     safe_slug = "".join(c if c.isalnum() else "_" for c in parsed.title.lower()).strip("_")[:48]
-    filename = f"{safe_slug or 'deckforge_executive_deck'}.pptx"
-    if len(_PPTX_DOWNLOAD_CACHE) >= 30:
-        _PPTX_DOWNLOAD_CACHE.pop(next(iter(_PPTX_DOWNLOAD_CACHE)), None)
+    filename = f"{safe_slug or 'deckforge_executive_deck'}_{secrets.token_hex(16)}.pptx"
     _PPTX_DOWNLOAD_CACHE[filename] = raw_bytes
+    _PPTX_DOWNLOAD_CACHE.move_to_end(filename)
+    while len(_PPTX_DOWNLOAD_CACHE) > PPTX_CACHE_MAX_SIZE:
+        _PPTX_DOWNLOAD_CACHE.popitem(last=False)
     return {
         "status": "success",
         "filename": filename,

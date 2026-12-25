@@ -317,7 +317,7 @@ def create_app() -> FastAPI:
             quota_info = store.consume_deck_quota(req.api_key)
             pptx_res = generate_editable_pptx(req.deck_spec)
             src = detect_source(request.headers.get("user-agent", ""), path="/api/tools/generate-pptx")
-            record_event(event_type="pptx_download", source=src, tool_name="generate_editable_pptx", detail=pptx_res.get("filename", ""))
+            record_event(event_type="pptx_download", source=src, tool_name="generate_editable_pptx", detail=f"{pptx_res.get('slide_count', 0)} slides")
             return JSONResponse(content={**pptx_res, "quota": quota_info}, status_code=200)
         except PermissionError as exc:
             return JSONResponse(
@@ -328,15 +328,19 @@ def create_app() -> FastAPI:
     @app.get("/downloads/{filename}")
     async def download_cached_pptx(filename: str) -> Response:
         safe_name = Path(filename).name
-        raw_bytes = get_cached_pptx(safe_name)
+        raw_bytes = get_cached_pptx(safe_name) if safe_name.endswith(".pptx") else None
         if not raw_bytes:
-            from src.models import DeckSpec
-
-            raw_bytes = build_pptx_bytes(DeckSpec.model_validate(get_executive_presets()[0]["deck_spec"]))
+            return JSONResponse(
+                status_code=404,
+                content={"error": "Presentation download link not found or expired. Please regenerate the deck."},
+            )
         return Response(
             content=raw_bytes,
             media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_name}"',
+                "Cache-Control": "private, no-store",
+            },
         )
 
     @app.post("/api/pptx/download")
@@ -347,11 +351,14 @@ def create_app() -> FastAPI:
             slug = "".join(c if c.isalnum() else "_" for c in req.deck_spec.title.lower()).strip("_")[:40]
             filename = f"{slug or 'deckforge_executive_deck'}.pptx"
             src = detect_source(request.headers.get("user-agent", ""), path="/api/pptx/download")
-            record_event(event_type="pptx_download", source=src, tool_name="generate_editable_pptx", detail=filename)
+            record_event(event_type="pptx_download", source=src, tool_name="generate_editable_pptx", detail=f"{len(req.deck_spec.slides)} slides")
             return Response(
                 content=raw_bytes,
                 media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
-                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"',
+                    "Cache-Control": "private, no-store",
+                },
             )
         except PermissionError as exc:
             return JSONResponse(

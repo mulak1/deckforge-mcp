@@ -30,7 +30,13 @@ def render_chart_body_svg(
     """Renders 1 of 4 configurable chart types (vertical_bar, horizontal_bar, line_trend, stacked_bar)."""
     s = surface_fn(theme)
     series = _default_series(slide)
-    max_val = max((max(c.value, c.target or 0.0) for c in series), default=1.0) or 1.0
+    all_vals = [c.value for c in series] + [
+        c.target for c in series if slide.chart_show_target and c.target is not None
+    ]
+    min_val = min(all_vals + [0.0])
+    max_val = max(all_vals + [0.0])
+    raw_span = max_val - min_val
+    span = raw_span if raw_span > 0 else 1.0
     unit = esc_fn(slide.chart_unit)
     chart_type = slide.chart_type or "vertical_bar"
     rx = theme.card_radius
@@ -45,7 +51,7 @@ def render_chart_body_svg(
     type_label = {
         "vertical_bar": "VERTICAL COLUMNS",
         "horizontal_bar": "HORIZONTAL BARS",
-        "line_trend": "LINE & AREA TREND",
+        "line_trend": "LINE &amp; AREA TREND",
         "stacked_bar": "STACKED vs. GOAL",
     }.get(chart_type, "TREND CHART")
 
@@ -62,10 +68,15 @@ def render_chart_body_svg(
     if chart_type == "horizontal_bar":
         rows_svg: List[str] = []
         row_h = int(230 / max(len(series), 1))
+        zero_x = int(210 + (abs(min_val) / span) * 520)
+        if min_val < 0:
+            rows_svg.append(f'<line x1="{zero_x}" y1="152" x2="{zero_x}" y2="392" stroke="{s["card_muted"]}" stroke-width="1.5"/>')
         for idx, item in enumerate(series[:6]):
             ry = 158 + idx * row_h
             bar_h = max(min(row_h - 16, 26), 14)
-            bar_w = max(int((item.value / max_val) * 520), 24)
+            bar_w = max(int((abs(item.value) / span) * 520), 12)
+            bx = max(210, zero_x - bar_w) if item.value < 0 else zero_x
+            bar_fill = "#DC2626" if item.value < 0 else theme.secondary_hex
             if slide.chart_show_grid:
                 rows_svg.append(
                     f'<line x1="210" y1="{ry + bar_h + 6}" x2="880" y2="{ry + bar_h + 6}" stroke="{s["grid_line"]}" stroke-dasharray="3,3"/>'
@@ -73,32 +84,39 @@ def render_chart_body_svg(
             rows_svg.append(
                 f'<text x="198" y="{ry + int(bar_h * 0.72)}" text-anchor="end" font-size="12" font-weight="700" fill="{s["card_text"]}">{esc_fn(item.category[:22])}</text>'
             )
-            if slide.chart_show_target and item.target is not None and item.target > 0:
-                tw = max(int((item.target / max_val) * 520), 18)
+            if slide.chart_show_target and item.target is not None and item.target != 0:
+                tw = max(int((abs(item.target) / span) * 520), 12)
+                tx = max(210, zero_x - tw) if item.target < 0 else zero_x
                 rows_svg.append(
-                    f'<rect x="210" y="{ry}" width="{tw}" height="{bar_h}" rx="4" fill="{theme.accent_hex}" opacity="0.22" stroke="{theme.accent_hex}" stroke-dasharray="3,2"/>'
+                    f'<rect x="{tx}" y="{ry}" width="{tw}" height="{bar_h}" rx="4" fill="{theme.accent_hex}" opacity="0.22" stroke="{theme.accent_hex}" stroke-dasharray="3,2"/>'
                 )
             rows_svg.append(
-                f'<rect x="210" y="{ry + 2}" width="{bar_w}" height="{max(bar_h - 4, 10)}" rx="4" fill="{theme.secondary_hex}"/>'
+                f'<rect x="{bx}" y="{ry + 2}" width="{bar_w}" height="{max(bar_h - 4, 10)}" rx="4" fill="{bar_fill}"/>'
             )
             if slide.chart_show_values:
                 t_lbl = f" (Goal: {item.target}{unit})" if (slide.chart_show_target and item.target) else ""
+                lbl_x = (zero_x + 8) if item.value < 0 else (bx + bar_w + 8)
                 rows_svg.append(
-                    f'<text x="{218 + bar_w}" y="{ry + int(bar_h * 0.72)}" font-size="11.5" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}{t_lbl}</text>'
+                    f'<text x="{lbl_x}" y="{ry + int(bar_h * 0.72)}" font-size="11.5" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}{t_lbl}</text>'
                 )
         return header_chrome + "".join(rows_svg)
 
-    # Gridlines for vertical / line / stacked charts
+    # Gridlines & signed zero-baseline for vertical / line / stacked charts
+    top_y, plot_h = 186, 204
+    zero_y = (top_y + plot_h) if raw_span == 0 else int(top_y + (max_val / span) * plot_h)
+    grid_top = 1.0 if raw_span == 0 else max_val
     grid_svg = ""
     if slide.chart_show_grid:
         for i in range(4):
-            gy = 166 + i * 56
-            g_val = round(max_val * (1 - i * 0.25), 1)
+            gy = top_y + int(plot_h * i / 3)
+            g_val = round(grid_top - (span * i / 3), 2 if span < 1.0 else 1)
+            if g_val == 0:
+                g_val = 0.0
             grid_svg += (
                 f'<line x1="88" y1="{gy}" x2="888" y2="{gy}" stroke="{s["grid_line"]}" stroke-dasharray="4,4"/>'
                 f'<text x="78" y="{gy + 4}" text-anchor="end" font-size="10.5" font-weight="600" fill="{s["card_muted"]}">{g_val}{unit}</text>'
             )
-    grid_svg += f'<line x1="88" y1="390" x2="888" y2="390" stroke="{s["card_muted"]}" stroke-width="1.5"/>'
+    grid_svg += f'<line x1="88" y1="{zero_y}" x2="888" y2="{zero_y}" stroke="{s["card_muted"]}" stroke-width="1.5"/>'
 
     slot_w = int(760 / max(len(series), 1))
 
@@ -107,14 +125,14 @@ def render_chart_body_svg(
         t_pts: List[tuple[int, int]] = []
         for idx, item in enumerate(series):
             cx = 135 + idx * slot_w + int(slot_w * 0.3)
-            cy = 390 - max(int((item.value / max_val) * 204), 16)
+            cy = int(top_y + ((grid_top - item.value) / span) * plot_h)
             pts.append((cx, cy, item))
-            if slide.chart_show_target and item.target is not None and item.target > 0:
-                ty = 390 - max(int((item.target / max_val) * 204), 14)
+            if slide.chart_show_target and item.target is not None and item.target != 0:
+                ty = int(top_y + ((grid_top - item.target) / span) * plot_h)
                 t_pts.append((cx, ty))
 
         poly_points = " ".join(f"{x},{y}" for x, y, _ in pts)
-        area_points = f"{pts[0][0]},390 " + poly_points + f" {pts[-1][0]},390"
+        area_points = f"{pts[0][0]},{zero_y} " + poly_points + f" {pts[-1][0]},{zero_y}"
         target_line_svg = (
             f'<polyline fill="none" stroke="{theme.accent_hex}" stroke-width="2.5" stroke-dasharray="6,4" points="{" ".join(f"{x},{y}" for x, y in t_pts)}"/>'
             if len(t_pts) >= 2
@@ -122,14 +140,15 @@ def render_chart_body_svg(
         )
         nodes_svg = ""
         for x, y, item in pts:
+            node_fill = "#DC2626" if item.value < 0 else theme.secondary_hex
             val_Tag = (
-                f'<rect x="{x - 34}" y="{y - 28}" width="68" height="20" rx="5" fill="{s["card_bg"]}" stroke="{theme.secondary_hex}" stroke-width="1.2"/>'
-                f'<text x="{x}" y="{y - 14}" text-anchor="middle" font-size="11" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}</text>'
+                f'<rect x="{x - 34}" y="{max(146, y - 28)}" width="68" height="20" rx="5" fill="{s["card_bg"]}" stroke="{node_fill}" stroke-width="1.2"/>'
+                f'<text x="{x}" y="{max(160, y - 14)}" text-anchor="middle" font-size="11" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}</text>'
                 if slide.chart_show_values
                 else ""
             )
             nodes_svg += (
-                f'<circle cx="{x}" cy="{y}" r="6" fill="{theme.secondary_hex}" stroke="#FFFFFF" stroke-width="2"/>'
+                f'<circle cx="{x}" cy="{y}" r="6" fill="{node_fill}" stroke="#FFFFFF" stroke-width="2"/>'
                 f"{val_Tag}"
                 f'<text x="{x}" y="414" text-anchor="middle" font-size="12" font-weight="700" fill="{s["card_text"]}">{esc_fn(item.category[:18])}</text>'
             )
@@ -147,38 +166,49 @@ def render_chart_body_svg(
     bar_w = max(min(int(slot_w * 0.38), 72), 26)
     for idx, item in enumerate(series):
         x_base = 118 + idx * slot_w
-        bar_h = max(int((item.value / max_val) * 204), 16)
-        by = 390 - bar_h
+        bar_h = max(int((abs(item.value) / span) * plot_h), 10)
+        if item.value < 0:
+            by = zero_y
+            bar_h = min(bar_h, (top_y + plot_h) - zero_y) if (top_y + plot_h) > zero_y else bar_h
+            bar_fill = "#DC2626"
+            val_y = min(by + bar_h + 13, 404)
+        else:
+            by = max(top_y, zero_y - bar_h)
+            bar_fill = theme.secondary_hex
+            val_y = max(by - 8, 156)
 
         if chart_type == "stacked_bar":
-            # Full-slot background track + stacked actual/target overlay
             sw = int(bar_w * 1.45)
             bars_svg.append(f'<rect x="{x_base}" y="186" width="{sw}" height="204" rx="6" fill="{s["chip_bg"]}" opacity="0.65"/>')
-            if slide.chart_show_target and item.target:
-                th = max(int((item.target / max_val) * 204), 12)
+            if slide.chart_show_target and item.target is not None and item.target != 0:
+                th = max(int((abs(item.target) / span) * plot_h), 10)
+                if item.target < 0 and (top_y + plot_h) > zero_y:
+                    th = min(th, (top_y + plot_h) - zero_y)
+                ty = zero_y if item.target < 0 else max(top_y, zero_y - th)
                 bars_svg.append(
-                    f'<rect x="{x_base}" y="{390 - th}" width="{sw}" height="{th}" rx="6" fill="{theme.accent_hex}" opacity="0.35"/>'
+                    f'<rect x="{x_base}" y="{ty}" width="{sw}" height="{max(th, 8)}" rx="6" fill="{theme.accent_hex}" opacity="0.35"/>'
                 )
-            bars_svg.append(f'<rect x="{x_base}" y="{by}" width="{sw}" height="{bar_h}" rx="6" fill="{theme.secondary_hex}"/>')
+            bars_svg.append(f'<rect x="{x_base}" y="{by}" width="{sw}" height="{max(bar_h, 8)}" rx="6" fill="{bar_fill}"/>')
             if slide.chart_show_values:
                 bars_svg.append(
-                    f'<text x="{x_base + int(sw / 2)}" y="{by - 8}" text-anchor="middle" font-size="12" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}</text>'
+                    f'<text x="{x_base + int(sw / 2)}" y="{val_y}" text-anchor="middle" font-size="12" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}</text>'
                 )
             bars_svg.append(
                 f'<text x="{x_base + int(sw / 2)}" y="414" text-anchor="middle" font-size="12" font-weight="700" fill="{s["card_text"]}">{esc_fn(item.category[:18])}</text>'
             )
         else:
-            # Default vertical_bar (Actual + side-by-side Target bar)
-            if slide.chart_show_target and item.target is not None and item.target > 0:
-                th = max(int((item.target / max_val) * 204), 12)
-                ty = 390 - th
+            if slide.chart_show_target and item.target is not None and item.target != 0:
+                th = max(int((abs(item.target) / span) * plot_h), 10)
+                if item.target < 0 and (top_y + plot_h) > zero_y:
+                    th = min(th, (top_y + plot_h) - zero_y)
+                ty = zero_y if item.target < 0 else max(top_y, zero_y - th)
                 bars_svg.append(
-                    f'<rect x="{x_base + bar_w + 6}" y="{ty}" width="{int(bar_w * 0.72)}" height="{th}" rx="5" fill="{theme.accent_hex}" opacity="0.42"/>'
+                    f'<rect x="{x_base + bar_w + 6}" y="{ty}" width="{int(bar_w * 0.72)}" height="{max(th, 8)}" rx="5" fill="{theme.accent_hex}" opacity="0.42"/>'
                 )
-            bars_svg.append(f'<rect x="{x_base}" y="{by}" width="{bar_w}" height="{bar_h}" rx="5" fill="{theme.secondary_hex}"/>')
+            bars_svg.append(f'<rect x="{x_base}" y="{by}" width="{bar_w}" height="{max(bar_h, 8)}" rx="5" fill="{bar_fill}"/>')
             if slide.chart_show_values:
                 bars_svg.append(
-                    f'<text x="{x_base + int(bar_w / 2)}" y="{by - 8}" text-anchor="middle" font-size="12" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}</text>'
+                    f'<text x="{x_base + int(bar_w / 2)}" y="{val_y}" text-anchor="middle" font-size="12" font-weight="800" fill="{s["card_primary"]}">{item.value}{unit}</text>'
                 )
             bars_svg.append(
                 f'<text x="{x_base + bar_w}" y="414" text-anchor="middle" font-size="12" font-weight="700" fill="{s["card_text"]}">{esc_fn(item.category[:18])}</text>'
@@ -196,35 +226,22 @@ def render_executive_summary_body_svg(
     """Renders a 3-Pillar Executive Summary slide (01, 02, 03 cards with key findings)."""
     s = surface_fn(theme)
     rx = theme.card_radius
-    phases = list(slide.roadmap_phases[:3]) if slide.roadmap_phases else [
-        RoadmapPhase(
-            phase="1. Commercial Momentum",
-            timeline="KEY FINDING 01",
-            owner="Revenue & Growth",
-            deliverables=[
-                "Exceeded quarterly growth target by 14% across core accounts",
-                "Self-serve customer referrals drove 64% of new team additions",
-            ],
-        ),
-        RoadmapPhase(
-            phase="2. Operating Efficiency",
-            timeline="KEY FINDING 02",
-            owner="Finance & Operations",
-            deliverables=[
-                "Gross margin expanded to 81.2% with positive free cash flow",
-                "Customer payback period shortened to 9.5 months",
-            ],
-        ),
-        RoadmapPhase(
-            phase="3. Next-Quarter Priorities",
-            timeline="KEY FINDING 03",
-            owner="Executive Leadership",
-            deliverables=[
-                "Scale multi-department enterprise agreements across top 50 clients",
-                "Complete automated monthly reporting rollout by end of quarter",
-            ],
-        ),
-    ]
+    if slide.roadmap_phases:
+        phases = list(slide.roadmap_phases[:3])
+    else:
+        derived = [b for b in (list(slide.left_bullets) + list(slide.right_bullets)) if b.strip()]
+        if not derived:
+            derived = [x.strip() for x in (slide.subtitle, slide.takeaway_banner, slide.speaker_notes) if x and x.strip()]
+        if not derived:
+            derived = ["Add roadmap_phases or bullet points to populate this summary."]
+        phases = [
+            RoadmapPhase(
+                phase=slide.action_title.strip()[:60] or "Executive Summary",
+                timeline="SUMMARY",
+                owner="Slide Overview",
+                deliverables=derived[:4],
+            )
+        ]
     cards: List[str] = []
     for idx, p in enumerate(phases[:3]):
         x = 36 + idx * 302

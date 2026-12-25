@@ -264,7 +264,7 @@ def _build_full_slide_list(
             chart_title="Quarterly Performance vs. Plan Target",
             chart_unit="$M",
             chart_series=series,
-            takeaway_banner=f"Latest period reached {series[-1].value}$M across {len(series)} measured quarters.",
+            takeaway_banner=f"Latest period reached ${series[-1].value}M across {len(series)} measured quarters.",
             speaker_notes="Compare actual bars against plan targets and explain our visibility into next quarter.",
         ),
         SlideSpec(

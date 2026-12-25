@@ -292,7 +292,7 @@ PRESET_CONFIGS: List[Dict[str, Any]] = [
                 "- Dedicated customer success onboarding achieved 94% weekly active adoption in month one."
             ),
             deck_title="Customer Impact Case Study & Verified ROI Briefing",
-            organization="beacon Commercial Advisory",
+            organization="Beacon Commercial Advisory",
             theme_preset="warm_terracotta",
             target_slide_count=6,
             audience="client",

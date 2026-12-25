@@ -117,8 +117,8 @@ class ChartSeriesItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     category: str = Field(..., min_length=1, max_length=50, description="Period or category label on the chart axis (for example, Q1 Actual or North America)")
-    value: float = Field(..., description="Actual numeric value for this category")
-    target: Optional[float] = Field(default=None, description="Optional plan goal or target benchmark value for comparison")
+    value: float = Field(..., allow_inf_nan=False, description="Actual numeric value for this category")
+    target: Optional[float] = Field(default=None, allow_inf_nan=False, description="Optional plan goal or target benchmark value for comparison")
 
 
 class TableData(BaseModel):

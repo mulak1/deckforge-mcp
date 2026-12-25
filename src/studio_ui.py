@@ -68,13 +68,13 @@ def render_studio_html() -> str:
       <button class="view-btn" id="viewBtnSpatial" onclick="setViewMode('spatial')">Storyboard Grid (All Slides)</button>
     </div>
     <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-      <nav style="display:flex;gap:12px;align-items:center;font-size:12px;margin-right:4px;">
+      <nav style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:12px;margin-right:4px;">
         <a href="/about" style="color:var(--accent);text-decoration:none;font-weight:700;">About</a>
         <a href="/docs" style="color:var(--accent);text-decoration:none;font-weight:700;">Documentation</a>
         <a href="/analytics" style="color:var(--accent);text-decoration:none;font-weight:700;">Analytics</a>
         <a href="/privacy" style="color:var(--muted);text-decoration:none;font-weight:600;">Privacy Policy</a>
         <a href="/terms" style="color:var(--muted);text-decoration:none;font-weight:600;">Terms</a>
-        <a id="headerUpgradeLink" href="/upgrade" target="_blank" rel="noopener" style="color:#34d399;text-decoration:none;font-weight:800;">Upgrade ($49.99) →</a>
+        <a id="headerUpgradeLink" href="/upgrade" target="_blank" rel="noopener" style="color:#34d399;text-decoration:none;font-weight:800;">Upgrade ($24/mo) →</a>
       </nav>
       <details class="more-formats-menu" id="moreFormatsMenu">
         <summary class="btn-secondary" style="list-style:none;">More Formats ▾</summary>
@@ -348,7 +348,7 @@ def render_studio_html() -> str:
         <label for="apiKeySelect" style="margin-top:0;">Pro API Key (Optional — 3 Free Decks/Mo Included)</label>
         <input id="apiKeySelect" type="password" value="" placeholder="Enter Pro API key (optional)" onchange="refreshQuota()" />
         <div id="quotaBox" style="margin-top:8px;color:#cbd5e1;">Loading plan details...</div>
-        <a id="cardUpgradeLink" class="btn-primary" href="/upgrade" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;margin-top:8px;">Upgrade to Unlimited Pro ($49.99) →</a>
+        <a id="cardUpgradeLink" class="btn-primary" href="/upgrade" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;margin-top:8px;">Upgrade to Unlimited Pro ($24/mo) →</a>
       </div>
 
       <h2>Resources &amp; Support</h2>

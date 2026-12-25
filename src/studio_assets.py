@@ -76,7 +76,7 @@ STUDIO_CSS = """
     .reading-flow { max-width:860px; margin:0 auto; display:flex; flex-direction:column; gap:24px; }
     .reading-card { background:rgba(15,23,42,0.92); border:1px solid var(--border); border-radius:14px; padding:18px; }
     .reading-card-hdr { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
-    .storyboard-board { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:18px; background-image:radial-gradient(#334155 1px,transparent 1px); background-size:18px 18px; padding:16px; border-radius:12px; border:1px dashed var(--border); }
+    .storyboard-board { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); gap:18px; background-image:radial-gradient(#334155 1px,transparent 1px); background-size:18px 18px; padding:16px; border-radius:12px; border:1px dashed var(--border); }
     .storyboard-frame { background:#0b1324; border:1.5px solid var(--border); border-radius:10px; padding:10px; cursor:pointer; }
     .storyboard-frame:hover { border-color:var(--accent); }
     .storyboard-frame-hdr { display:flex; justify-content:space-between; font-size:10.5px; font-weight:800; color:var(--accent); margin-bottom:6px; }
@@ -258,11 +258,11 @@ STUDIO_JS = """
     function renderFilmstrip() {
       document.getElementById('filmstripList').innerHTML = CURRENT_SVGS.map((c, idx) =>
         `<div class="thumb-card ${idx === ACTIVE_SLIDE_IDX ? 'active' : ''}" onclick="selectSlide(${idx})">` +
-        `<div class="thumb-meta"><strong>Slide ${c.slide_number}</strong><span class="thumb-badge">${LAYOUT_LABELS[c.layout_type] || c.layout_type}</span>` +
+        `<div class="thumb-meta"><strong>Slide ${c.slide_number}</strong><span class="thumb-badge">${escAttr(LAYOUT_LABELS[c.layout_type] || c.layout_type)}</span>` +
         `<span class="thumb-actions"><button class="thumb-act" title="Move Slide Up" onclick="moveSlide(${idx},-1,event)">↑</button>` +
         `<button class="thumb-act" title="Move Slide Down" onclick="moveSlide(${idx},1,event)">↓</button>` +
         `<button class="thumb-act thumb-del" title="Remove Slide" onclick="deleteSlide(${idx},event)">×</button></span></div>` +
-        `<div style="pointer-events:none;">${c.svg}</div><div class="thumb-title">${c.action_title}</div></div>`
+        `<div style="pointer-events:none;">${c.svg}</div><div class="thumb-title">${escAttr(c.action_title)}</div></div>`
       ).join('');
     }
     function selectSlide(idx) {
@@ -291,7 +291,7 @@ STUDIO_JS = """
       const activeLayout = slideObj.layout_type || card.layout_type;
       if (typeof renderQuickLayoutChips === 'function') renderQuickLayoutChips(activeLayout);
       const notesText = slideObj.speaker_notes || 'No talking points added for this slide yet.';
-      document.getElementById('speakerNotesBox').innerHTML = `<strong>Talking Points (Slide ${card.slide_number} · ${friendlyLayout}):</strong> ` + notesText;
+      document.getElementById('speakerNotesBox').innerHTML = `<strong>Talking Points (Slide ${card.slide_number} · ${escAttr(friendlyLayout)}):</strong> ` + escAttr(notesText);
       document.getElementById('editSlideLayout').value = activeLayout;
       document.getElementById('editActionTitle').value = slideObj.action_title || card.action_title || '';
       document.getElementById('editSubtitle').value = slideObj.subtitle || '';
@@ -301,7 +301,7 @@ STUDIO_JS = """
       if (PRESENT_ACTIVE) {
         document.getElementById('presentCounterLabel').textContent = `Slide ${card.slide_number} of ${CURRENT_SVGS.length} — ${friendlyLayout}`;
         document.getElementById('presentSvgStage').innerHTML = card.svg;
-        document.getElementById('presentNotesBox').innerHTML = `<strong>Speaker Notes:</strong> ${notesText}`;
+        document.getElementById('presentNotesBox').innerHTML = `<strong>Speaker Notes:</strong> ${escAttr(notesText)}`;
       }
     }
     function ensureLayoutDefaults(slide) {
